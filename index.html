@@ -7,6 +7,7 @@
 <meta name="description" content="每天記錄天竺鼠的體重與健康狀態">
 <link rel="icon" id="favicon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23f4b860'/%3E%3Crect x='15' y='68' width='70' height='18' rx='7' fill='%238fd3c1'/%3E%3Cellipse cx='52' cy='50' rx='30' ry='20' fill='%23c8772e'/%3E%3Cellipse cx='62' cy='50' rx='12' ry='20' fill='%23fff7ec'/%3E%3Ccircle cx='30' cy='50' r='15' fill='%23c8772e'/%3E%3Ccircle cx='27' cy='48' r='3.5' fill='%23241812'/%3E%3C/svg%3E">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <style>
   :root {
     --bg: #f6f7f9; --card: #ffffff; --text: #1d2228; --muted: #6b7480; --line: #e3e7ec; --soft: #eef1f4;
@@ -105,7 +106,21 @@
   .chartbox { position: relative; height: 260px; }
   footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
   .err { color: var(--alert); }
-  .hidden { display: none; }
+  .hidden { display: none !important; }
+  .roomtabs { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 4px 0 12px; }
+  .roomtabs button { flex: 1; border: 0; background: var(--card); color: var(--text); padding: 10px; font: inherit; font-weight: 600; cursor: pointer; }
+  .roomtabs button.on { background: var(--accent); color: #fff; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .btn { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 10px; padding: 9px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .form { display: grid; gap: 10px; margin-top: 12px; }
+  .form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  .form input, .form select { font: inherit; font-size: 16px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .form .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .preview { max-width: 160px; max-height: 200px; border-radius: 10px; object-fit: cover; }
+  .ok { color: var(--good); font-size: 14px; }
+  .nthumb { width: 64px; height: 80px; border-radius: 8px; object-fit: cover; flex: none; cursor: zoom-in; }
   .fold > h2 { display: flex; align-items: center; cursor: pointer; user-select: none; margin: 0; }
   .fold > h2::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform .2s; }
   .fold.collapsed > h2::after { transform: rotate(-90deg); }
@@ -138,6 +153,40 @@
       <div class="sub" id="updated">載入中…</div>
     </div>
   </header>
+
+  <div class="roomtabs" id="roomTabs"><button data-room="main" class="on">體重房</button><button data-room="nursery">育嬰房</button></div>
+
+  <section id="nursery" class="hidden">
+    <div class="card">
+      <div class="bar">
+        <div style="flex:1"><b id="nCount">育嬰房</b><div class="sub">選豬豬、拍照、輸入體重就完成記錄</div></div>
+      </div>
+      <div class="bar" id="nActions" style="margin-top:12px">
+        <button class="btn primary" id="nWeighBtn">＋ 記錄體重</button>
+        <button class="btn" id="nAddBtn">＋ 新增豬豬</button>
+      </div>
+      <form class="form hidden" id="nWeigh">
+        <label>是哪一隻<select id="nwPig" required></select></label>
+        <div class="row">
+          <label>體重（g）<input type="number" id="nwGrams" inputmode="decimal" step="0.1" min="1" max="4999" required placeholder="例如 182.5"></label>
+          <label>時間<input type="datetime-local" id="nwAt" required></label>
+        </div>
+        <label>照片（可以直接拍照）<input type="file" id="nwPhoto" accept="image/*" capture="environment"></label>
+        <img id="nwPreview" class="preview hidden" alt="">
+        <div class="bar"><button class="btn primary" type="submit" id="nwSave">儲存</button><button class="btn" type="button" data-close>取消</button><span id="nwMsg"></span></div>
+      </form>
+      <form class="form hidden" id="nAdd">
+        <div class="row">
+          <label>名字<input id="naName" required maxlength="20"></label>
+          <label>性別<select id="naSex"><option value="female">母 ♀</option><option value="male">公 ♂</option></select></label>
+        </div>
+        <label>生日（不知道可以空著）<input type="date" id="naBirth"></label>
+        <label>頭貼（可以空著）<input type="file" id="naPhoto" accept="image/*"></label>
+        <div class="bar"><button class="btn primary" type="submit" id="naSave">新增</button><button class="btn" type="button" data-close>取消</button><span id="naMsg"></span></div>
+      </form>
+    </div>
+    <div class="grid" id="nList"></div>
+  </section>
 
   <section id="home">
     <div class="card overview">
@@ -656,6 +705,172 @@ document.getElementById("sort").addEventListener("change", e => { sortBy = e.tar
     document.getElementById("updated").innerHTML = `<span class="err">讀取失敗：${esc(e.message)}</span>`;
   }
 })();
+
+// ================= 育嬰房（網頁記錄，跟體重房分開） =================
+const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, KEY, { auth: { persistSession: false } }) : null;
+let nPigs = [], nOpen = null, nChart = null, nLoaded = false;
+const nPhotoURL = path => path ? `${SUPABASE_URL}/storage/v1/object/public/nursery/${path.split("/").map(encodeURIComponent).join("/")}` : null;
+
+document.getElementById("roomTabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#roomTabs button").forEach(x => x.classList.toggle("on", x === b));
+  const nursery = b.dataset.room === "nursery";
+  document.getElementById("home").classList.toggle("hidden", nursery);
+  document.getElementById("nursery").classList.toggle("hidden", !nursery);
+  store.set("room", b.dataset.room);
+  if (nursery && !nLoaded) loadNursery();
+});
+
+async function loadNursery() {
+  nLoaded = true;
+  try {
+    const [pigRows, wRows] = await Promise.all([
+      rest("nursery_pigs?select=*&is_active=eq.true&order=name"),
+      rest("nursery_weights?select=*&order=measured_at&limit=20000"),
+    ]);
+    nPigs = pigRows.map(r => {
+      const rows = wRows.filter(w => w.pig_id === r.id).map(w => ({ ...w, grams: Number(w.grams) }));
+      const days = dailyWeights(rows);
+      const lastPhoto = [...rows].reverse().find(w => w.photo_path);
+      return { ...r, rows, days, gain: weightGain(rows, days), photo: lastPhoto ? nPhotoURL(lastPhoto.photo_path) : null,
+               avatar: nPhotoURL(r.avatar_path) || (lastPhoto ? nPhotoURL(lastPhoto.photo_path) : null) };
+    });
+    renderNursery();
+  } catch (e) {
+    document.getElementById("nList").innerHTML = `<div class="sub err">讀取失敗：${esc(e.message)}（育嬰房的資料表可能還沒建立）</div>`;
+  }
+}
+
+function renderNursery() {
+  document.getElementById("nCount").textContent = `育嬰房・${nPigs.length} 隻`;
+  const sel = document.getElementById("nwPig"), cur = sel.value;
+  sel.innerHTML = `<option value="" disabled ${cur ? "" : "selected"}>請選擇</option>` +
+    nPigs.map(p => `<option value="${p.id}">${esc(p.name)} ${p.sex === "male" ? "♂" : "♀"}${p.gain ? `（上次 ${p.gain.latest.grams} g）` : ""}</option>`).join("");
+  if (cur) sel.value = cur;
+  const list = document.getElementById("nList");
+  list.innerHTML = nPigs.map(p => {
+    const g = p.gain, sym = p.sex === "male" ? "♂" : "♀";
+    const gainHtml = !g ? "" : g.prev !== undefined
+      ? `<div class="gain ${g.prev > 0 ? "up" : g.prev < 0 ? "down" : ""}">${g.prev > 0 ? "▲" : g.prev < 0 ? "▼" : "＝"} ${gtxt(Math.round(g.prev * 10) / 10)}</div>` : `<div class="sub">第一筆</div>`;
+    const age = p.birth_date ? `${Math.max(0, Math.floor((Date.now() - new Date(p.birth_date)) / DAY))} 天大` : "";
+    const open = p.id === nOpen;
+    return `<div class="pig ${open ? "open" : ""}" data-id="${p.id}">
+      <div class="top">${avatarHtml({ ...p, avatar: p.avatar })}<div><div class="name">${esc(p.name)} <span class="${p.sex}">${sym}</span></div>
+        <div class="sub">${age}${g ? `${age ? "・" : ""}${fmtDate(g.latest.at)}` : "還沒有體重"}</div></div>
+        <div class="weight">${g ? `<b>${g.latest.grams}</b> g${gainHtml}` : `<div class="sub">未秤</div>`}</div></div>
+      ${sparkline(p)}
+      <div class="inline"${open ? "" : " hidden"}></div></div>`;
+  }).join("") || `<div class="sub">還沒有育嬰房的豬豬，按上面的「新增豬豬」開始。</div>`;
+  const open = nPigs.find(p => p.id === nOpen);
+  if (open) renderNInline(document.querySelector(`#nList .pig[data-id="${open.id}"] .inline`), open);
+}
+
+function renderNInline(el, p) {
+  const photos = p.rows.filter(w => w.photo_path).slice(-8).reverse();
+  el.innerHTML = `<div class="chartbox" style="height:220px"><canvas></canvas></div>
+    ${photos.length ? `<div class="photos">${photos.map((w, i) => `<img class="nthumb" src="${nPhotoURL(w.photo_path)}" data-i="${i}" title="${w.grams} g" alt="">`).join("")}</div>` : ""}
+    <div class="sub" style="margin-top:8px">共 ${p.rows.length} 筆紀錄</div>
+    <button class="more collapse">收合 ▴</button>`;
+  nChart?.destroy();
+  if (p.rows.length >= 2) {
+    const accent = css("--accent");
+    nChart = new Chart(el.querySelector("canvas"), { type: "line",
+      data: { labels: p.rows.map(w => fmtDate(new Date(w.measured_at))), datasets: [{ label: "體重", data: p.rows.map(w => w.grams), borderColor: accent, backgroundColor: accent, tension: 0.25 }] },
+      options: chartOptions({ plugins: { legend: { display: false } } }) });
+  } else el.querySelector(".chartbox").outerHTML = `<div class="sub">累積 2 筆以上會顯示體重曲線。</div>`;
+  el.querySelectorAll(".nthumb").forEach(img => img.onclick = () => {
+    const w = photos[+img.dataset.i], v = document.getElementById("viewer");
+    v.querySelector("img").src = nPhotoURL(w.photo_path);
+    v.querySelector("div").textContent = `${p.name}・${new Date(w.measured_at).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" })}・${w.grams} g`;
+    v.classList.add("on");
+  });
+  el.querySelector(".collapse").onclick = () => { nOpen = null; nChart?.destroy(); renderNursery(); };
+}
+
+document.getElementById("nList").addEventListener("click", e => {
+  const el = e.target.closest(".pig"); if (!el) return;
+  if (el.classList.contains("open") && !e.target.closest(".top")) return;
+  nOpen = nOpen === el.dataset.id ? null : el.dataset.id; nChart?.destroy(); renderNursery();
+});
+
+// ---- 表單 ----
+const show = (id, on) => document.getElementById(id).classList.toggle("hidden", !on);
+document.querySelectorAll("#nursery [data-close]").forEach(b => b.onclick = () => { show("nWeigh", false); show("nAdd", false); });
+const pad = n => String(n).padStart(2, "0");
+const localNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+document.getElementById("nWeighBtn").onclick = () => {
+  show("nAdd", false); show("nWeigh", true);
+  document.getElementById("nwAt").value = localNow(); document.getElementById("nwMsg").textContent = "";
+};
+document.getElementById("nAddBtn").onclick = () => { show("nWeigh", false); show("nAdd", true); document.getElementById("naMsg").textContent = ""; };
+document.getElementById("nwPhoto").addEventListener("change", e => {
+  const f = e.target.files[0], img = document.getElementById("nwPreview");
+  if (f) { img.src = URL.createObjectURL(f); img.classList.remove("hidden"); } else img.classList.add("hidden");
+});
+
+// 照片先縮到長邊 1280 再上傳（手機原圖太大）
+async function shrink(file) {
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+}
+async function upload(pigId, file) {
+  const path = `${pigId}/${crypto.randomUUID()}.jpg`;
+  const { error } = await sb.storage.from("nursery").upload(path, await shrink(file), { contentType: "image/jpeg" });
+  if (error) throw error;
+  return path;
+}
+
+document.getElementById("nWeigh").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = document.getElementById("nwMsg"), btn = document.getElementById("nwSave");
+  const pigId = document.getElementById("nwPig").value, grams = Number(document.getElementById("nwGrams").value);
+  if (!pigId) { msg.innerHTML = `<span class="err">請選是哪一隻</span>`; return; }
+  if (!(grams > 0 && grams < 5000)) { msg.innerHTML = `<span class="err">體重要在 0–5000 g 之間</span>`; return; }
+  btn.disabled = true; msg.textContent = "儲存中…";
+  try {
+    const file = document.getElementById("nwPhoto").files[0];
+    const photo_path = file ? await upload(pigId, file) : null;
+    const { error } = await sb.from("nursery_weights").insert({ pig_id: pigId, grams,
+      measured_at: new Date(document.getElementById("nwAt").value).toISOString(), photo_path });
+    if (error) throw error;
+    const name = nPigs.find(p => p.id === pigId)?.name || "";
+    msg.innerHTML = `<span class="ok">已記錄 ${esc(name)} ${grams} g</span>`;
+    document.getElementById("nwGrams").value = ""; document.getElementById("nwPhoto").value = "";
+    document.getElementById("nwPreview").classList.add("hidden"); document.getElementById("nwPig").value = "";
+    document.getElementById("nwAt").value = localNow();
+    await loadNursery();
+  } catch (err) { msg.innerHTML = `<span class="err">儲存失敗：${esc(err.message || err)}</span>`; }
+  btn.disabled = false;
+});
+
+document.getElementById("nAdd").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = document.getElementById("naMsg"), btn = document.getElementById("naSave");
+  const name = document.getElementById("naName").value.trim();
+  if (!name) { msg.innerHTML = `<span class="err">請輸入名字</span>`; return; }
+  btn.disabled = true; msg.textContent = "新增中…";
+  try {
+    const { data, error } = await sb.from("nursery_pigs").insert({ name, sex: document.getElementById("naSex").value,
+      birth_date: document.getElementById("naBirth").value || null }).select().single();
+    if (error) throw error;
+    const file = document.getElementById("naPhoto").files[0];
+    if (file) {
+      const avatar_path = await upload(data.id, file);
+      const { error: e2 } = await sb.from("nursery_pigs").update({ avatar_path }).eq("id", data.id);
+      if (e2) throw e2;
+    }
+    msg.innerHTML = `<span class="ok">已新增 ${esc(name)}</span>`;
+    document.getElementById("nAdd").reset();
+    await loadNursery();
+  } catch (err) { msg.innerHTML = `<span class="err">新增失敗：${esc(err.message || err)}</span>`; }
+  btn.disabled = false;
+});
+
+if (!sb) show("nActions", false);
+if (store.get("room") === "nursery") document.querySelector('#roomTabs [data-room="nursery"]').click();
 </script>
 </body>
 </html>
