@@ -110,6 +110,24 @@
   .roomtabs { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 4px 0 12px; }
   .roomtabs button { flex: 1; border: 0; background: var(--card); color: var(--text); padding: 10px; font: inherit; font-weight: 600; cursor: pointer; }
   .roomtabs button.on { background: var(--accent); color: #fff; }
+  .mat { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .mat:first-of-type { border-top: 0; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; flex: none; border: 1.5px solid color-mix(in srgb, var(--muted) 60%, transparent); }
+  .mat .when { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .mat .when.warn { color: var(--watch); font-weight: 600; }
+  .mat .when.bad { color: var(--alert); font-weight: 600; }
+  .badge { font-size: 11px; font-weight: 700; color: #fff; background: var(--male); border-radius: 99px; padding: 1px 8px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal .h { text-align: center; font-size: 12px; color: var(--muted); }
+  .cal .d { background: var(--soft); border-radius: 8px; min-height: 58px; padding: 4px; font-size: 11px; color: var(--muted); }
+  .cal .d.today { outline: 2px solid var(--accent); }
+  .cal .d.future { opacity: .35; }
+  .cal .d .items { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; align-items: center; }
+  .cal .d .items .dot { width: 12px; height: 12px; }
+  .cal .d .items span { font-size: 13px; line-height: 1; }
+  .log { display: flex; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .log:first-of-type { border-top: 0; }
+  .log .t { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .btn { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 10px; padding: 9px 14px; font: inherit; font-size: 14px; cursor: pointer; }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -154,7 +172,7 @@
     </div>
   </header>
 
-  <div class="roomtabs" id="roomTabs"><button data-room="main" class="on">體重房</button><button data-room="nursery">育嬰房</button></div>
+  <div class="roomtabs" id="roomTabs"><button data-room="main" class="on">體重房</button><button data-room="nursery">育嬰房</button><button data-room="cleaning">清潔</button></div>
 
   <section id="nursery" class="hidden">
     <div class="card">
@@ -186,6 +204,23 @@
       </form>
     </div>
     <div class="grid" id="nList"></div>
+  </section>
+
+  <section id="cleaning" class="hidden">
+    <div class="card">
+      <h2>透氣墊（先進先出）</h2>
+      <div id="cMats" class="sub">載入中…</div>
+      <div class="sub" style="margin-top:8px">4 塊輪流、一天洗一塊約 4 天一輪。超過 5 天橘色、6 天以上紅色。</div>
+    </div>
+    <div class="card">
+      <h2>最近 4 週</h2>
+      <div class="cal" id="cCal"></div>
+      <div class="legend"><span>● 透氣墊（顏色）</span><span>💧 洗水壺</span><span>🧹 拖地</span></div>
+    </div>
+    <div class="card fold" data-fold="clog">
+      <h2>最近紀錄</h2>
+      <div class="body" id="cLog"></div>
+    </div>
   </section>
 
   <section id="home">
@@ -706,6 +741,60 @@ document.getElementById("sort").addEventListener("change", e => { sortBy = e.tar
   }
 })();
 
+// ================= 清潔（App 記錄，網頁唯讀） =================
+const MATS = [["black", "黑", "#1d2228"], ["white", "白", "#ffffff"], ["pink", "粉", "#ff9ec2"], ["blue", "藍", "#3b82f6"]];
+const CHORE = { bottle: ["💧", "洗水壺"], mop: ["🧹", "拖地"] };
+let cLoaded = false;
+const matDot = id => { const m = MATS.find(x => x[0] === id); return m ? `<i class="dot" style="background:${m[2]}"></i>` : ""; };
+const daysAgo = d => Math.round((startOfDay(new Date()) - startOfDay(d)) / DAY);
+
+async function loadCleaning() {
+  cLoaded = true;
+  try {
+    const rows = (await rest("public_cleaning?select=kind,item,done_at&order=done_at.desc&limit=2000"))
+      .map(r => ({ ...r, at: new Date(r.done_at) }));
+    renderCleaning(rows);
+  } catch (e) {
+    cLoaded = false;
+    document.getElementById("cMats").innerHTML = `<span class="err">讀取失敗：${esc(e.message)}</span>`;
+  }
+}
+
+function renderCleaning(rows) {
+  // 透氣墊：最久沒洗的排前面
+  const last = id => rows.find(r => r.kind === "mat" && r.item === id)?.at || null;
+  const queue = MATS.map(m => ({ m, at: last(m[0]) })).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const washedToday = rows.some(r => r.kind === "mat" && daysAgo(r.at) === 0);
+  const next = queue.find(q => !q.at || daysAgo(q.at) > 0);
+  document.getElementById("cMats").innerHTML = queue.map(q => {
+    const d = q.at ? daysAgo(q.at) : null;
+    const cls = d == null ? "" : d >= 6 ? "bad" : d >= 5 ? "warn" : "";
+    const when = d == null ? "還沒有紀錄" : d === 0 ? "今天洗了 ✓" : `${d} 天前（${fmtDate(q.at)}）`;
+    const badge = q === next ? `<span class="badge">${washedToday ? "下一塊" : "今天洗這塊"}</span>` : "";
+    return `<div class="mat">${matDot(q.m[0])}<b>${q.m[1]}色</b>${badge}<span class="when ${cls}">${when}</span></div>`;
+  }).join("");
+
+  // 最近 4 週月曆（日～六）
+  const today = startOfDay(new Date());
+  const start = new Date(today); start.setDate(start.getDate() - today.getDay() - 21);
+  let html = "日一二三四五六".split("").map(w => `<div class="h">${w}</div>`).join("");
+  for (let i = 0; i < 28; i++) {
+    const day = new Date(start); day.setDate(start.getDate() + i);
+    const items = rows.filter(r => startOfDay(r.at).getTime() === day.getTime()).reverse()
+      .map(r => r.kind === "mat" ? matDot(r.item) : CHORE[r.kind] ? `<span title="${CHORE[r.kind][1]}">${CHORE[r.kind][0]}</span>` : "").join("");
+    const cls = day.getTime() === today.getTime() ? "today" : day > today ? "future" : "";
+    html += `<div class="d ${cls}">${day.getDate() === 1 || i === 0 ? fmtDate(day) : day.getDate()}<div class="items">${items}</div></div>`;
+  }
+  document.getElementById("cCal").innerHTML = html;
+
+  // 最近紀錄
+  document.getElementById("cLog").innerHTML = rows.length ? rows.slice(0, 30).map(r => {
+    const what = r.kind === "mat" ? `${matDot(r.item)}${MATS.find(m => m[0] === r.item)?.[1] ?? ""}色透氣墊`
+      : `${CHORE[r.kind]?.[0] ?? ""} ${CHORE[r.kind]?.[1] ?? r.kind}`;
+    return `<div class="log">${what}<span class="t">${r.at.toLocaleString("zh-TW", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" })}</span></div>`;
+  }).join("") : `<div class="sub">還沒有紀錄</div>`;
+}
+
 // ================= 育嬰房（網頁記錄，跟體重房分開） =================
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, KEY, { auth: { persistSession: false } }) : null;
 let nPigs = [], nOpen = null, nChart = null, nLoaded = false;
@@ -714,11 +803,13 @@ const nPhotoURL = path => path ? `${SUPABASE_URL}/storage/v1/object/public/nurse
 document.getElementById("roomTabs").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   document.querySelectorAll("#roomTabs button").forEach(x => x.classList.toggle("on", x === b));
-  const nursery = b.dataset.room === "nursery";
-  document.getElementById("home").classList.toggle("hidden", nursery);
-  document.getElementById("nursery").classList.toggle("hidden", !nursery);
-  store.set("room", b.dataset.room);
-  if (nursery && !nLoaded) loadNursery();
+  const room = b.dataset.room;
+  document.getElementById("home").classList.toggle("hidden", room !== "main");
+  document.getElementById("nursery").classList.toggle("hidden", room !== "nursery");
+  document.getElementById("cleaning").classList.toggle("hidden", room !== "cleaning");
+  store.set("room", room);
+  if (room === "nursery" && !nLoaded) loadNursery();
+  if (room === "cleaning" && !cLoaded) loadCleaning();
 });
 
 async function loadNursery() {
@@ -870,7 +961,7 @@ document.getElementById("nAdd").addEventListener("submit", async e => {
 });
 
 if (!sb) show("nActions", false);
-if (store.get("room") === "nursery") document.querySelector('#roomTabs [data-room="nursery"]').click();
+if (["nursery", "cleaning"].includes(store.get("room"))) document.querySelector(`#roomTabs [data-room="${store.get("room")}"]`).click();
 </script>
 </body>
 </html>
